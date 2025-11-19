@@ -1,0 +1,6 @@
+{
+  "/api": {
+    "target": "http://oc-p2-backend:8080",
+    "secure": false
+  }
+}

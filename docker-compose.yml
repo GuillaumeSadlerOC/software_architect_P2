@@ -1,0 +1,157 @@
+services:
+
+  # --- Traefik ---
+  oc-p2-traefik:
+    image: traefik:latest
+    restart: always
+    container_name: oc-p2-traefik
+    hostname: traefik
+    
+    ports:
+      - 80:80
+
+    command:
+      # --- API & Dashboard Configuration ---
+      - --api=true            # Active the Traefik API
+      - --api.dashboard=true  # Enable Traefik API Dashboard
+      - --api.debug=true      # true only on dev
+      
+      # --- Traefik Logs & Access Logs ---
+      - --log.level=INFO
+      - --log.filePath=logs/traefik.log
+      - --log.format=json
+      - --accesslog=true
+      - --accesslog.filepath=logs/access.log
+      - --accesslog.format=json
+      - --accesslog.filters.retryattempts
+      - --accesslog.filters.minduration=10ms
+      - --accesslog.filters.statuscodes=300-599
+
+      # --- Entry Points Definition (Listening Ports) ---
+      - --entrypoints.web.address=:80
+      
+      # --- Docker 'Provider' Configuration ---
+      - --providers.docker=true
+      - --providers.docker.exposedbydefault=false
+      - --providers.docker.network=oc-p2-traefik-webgateway
+
+    networks:
+      - oc-p2-traefik-webgateway
+
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./volumes/traefik/logs:/logs
+
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.oc-p2-traefik-dashboard.rule=Host(`${TRAEFIK_DASHBOARD_HOST}`)
+      - traefik.http.routers.oc-p2-traefik-dashboard.entrypoints=web
+      - traefik.http.routers.oc-p2-traefik-dashboard.service=api@internal
+      - traefik.http.routers.oc-p2-traefik-dashboard.middlewares=traefik_auth
+      - traefik.http.middlewares.traefik_auth.basicauth.users=${TRAEFIK_DASHBOARD_CREDENTIALS}
+
+  # --- Database ---
+  oc-p2-mysql:
+    image: mysql:latest
+    container_name: oc-p2-db
+    environment:
+      - MYSQL_DATABASE=${DB_NAME}
+      - MYSQL_USER=${DB_USER}
+      - MYSQL_PASSWORD=${DB_PASSWORD}
+      - MYSQL_ROOT_PASSWORD=root_password
+    ports:
+      - ${DB_PORT}:${DB_PORT}
+    volumes:
+      - ./volumes/mysql:/var/lib/mysql
+    networks:
+      - oc-p2-mysql-network
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # --- Backend (Spring Boot) ---
+  oc-p2-backend:
+    image: maven:3.9-eclipse-temurin-21
+    container_name: oc-p2-backend
+    working_dir: /app
+    volumes:
+      - ./back-end:/app
+      # We keep the cache in the project so we don't have to download it again each time.
+      - ./volumes/m2:/root/.m2
+      # Allows the container to launch other containers (the test databases).
+      - /var/run/docker.sock:/var/run/docker.sock
+    command: mvn spring-boot:run
+    environment:
+      - JWT_SECRET_KEY=${JWT_SECRET_KEY}
+      # Equivalent to 'spring.docker.compose.enabled: false'
+      # Disable launching from within the backend since we are launching the database from an external service.
+      - SPRING_DOCKER_COMPOSE_ENABLED=false
+      - TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal
+      - DB_HOST=${DB_HOST}
+      - DB_PORT=${DB_PORT}
+      - DB_NAME=${DB_NAME}
+      - DB_USER=${DB_USER}
+      - DB_PASSWORD=${DB_PASSWORD}
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    depends_on:
+      oc-p2-mysql:
+        condition: service_healthy
+    networks:
+      - oc-p2-mysql-network
+      - oc-p2-traefik-webgateway
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.oc-p2-backend.rule=Host(`${BACKEND_API_HOST}`)
+      - traefik.http.routers.oc-p2-backend.entrypoints=web
+      - traefik.http.services.oc-p2-backend.loadbalancer.server.port=8080
+
+  # --- Frontend (Angular) ---
+  oc-p2-frontend:
+    image: node:20
+    container_name: oc-p2-frontend
+    working_dir: /app
+    volumes:
+      - ./front-end:/app
+      # Prevents node_modules from being written to the Linux disk. It will only exist in the container's RAM/disk.
+      - /app/node_modules
+    # Command: install then start while listening on all interfaces (0.0.0.0)
+    # --disable-host-check (is often necessary behind a proxy)
+    command: sh -c "npm install && npm start"
+    networks:
+      - oc-p2-traefik-webgateway
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.oc-p2-frontend.rule=Host(`${FRONTEND_HOST}`)
+      - traefik.http.routers.oc-p2-frontend.entrypoints=web
+      - traefik.http.services.oc-p2-frontend.loadbalancer.server.port=4200
+
+  # --- Cypress E2E Runner ---
+  e2e:
+    image: cypress/included:13.6.0
+    container_name: oc-p2-e2e
+    depends_on:
+      - oc-p2-frontend
+    environment:
+      - CYPRESS_baseUrl=http://oc-p2-frontend:4200
+    working_dir: /e2e
+    volumes:
+      - ./front-end:/e2e
+    networks:
+      - oc-p2-traefik-webgateway
+    # Run the tests in headless mode (without an interface)
+    entrypoint: cypress run --browser chrome
+
+networks:
+
+  # PUBLIC Network
+  oc-p2-traefik-webgateway:
+    name: oc-p2-traefik-webgateway
+    driver: bridge
+
+  # PRIVATE Network
+  oc-p2-mysql-network:
+    name: oc-p2-mysql-network
+    driver: bridge

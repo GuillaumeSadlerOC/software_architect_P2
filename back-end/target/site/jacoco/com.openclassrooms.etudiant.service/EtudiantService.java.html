@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>EtudiantService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">etudiant-backend</a> &gt; <a href="index.source.html" class="el_package">com.openclassrooms.etudiant.service</a> &gt; <span class="el_source">EtudiantService.java</span></div><h1>EtudiantService.java</h1><pre class="source lang-java linenums">package com.openclassrooms.etudiant.service;
+
+import com.openclassrooms.etudiant.dto.EtudiantDTO;
+import com.openclassrooms.etudiant.entities.Etudiant;
+import com.openclassrooms.etudiant.repository.EtudiantRepository;
+import jakarta.persistence.EntityNotFoundException;
+import jakarta.transaction.Transactional;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+
+import java.util.List;
+import java.util.stream.Collectors;
+
+@Service
+@RequiredArgsConstructor
+public class EtudiantService {
+
+    private final EtudiantRepository repository;
+
+    // READ ALL
+    public List&lt;EtudiantDTO&gt; getAllEtudiants() {
+<span class="fc" id="L22">        return repository.findAll().stream()</span>
+<span class="fc" id="L23">                .map(this::toDTO)</span>
+<span class="fc" id="L24">                .collect(Collectors.toList());</span>
+    }
+
+    // READ ONE
+    public EtudiantDTO getEtudiantById(Long id) {
+<span class="pc" id="L29">        return repository.findById(id)</span>
+<span class="fc" id="L30">                .map(this::toDTO)</span>
+<span class="pc" id="L31">                .orElseThrow(() -&gt; new EntityNotFoundException(&quot;Etudiant non trouvé avec l'ID : &quot; + id));</span>
+    }
+
+    // CREATE
+    @Transactional
+    public EtudiantDTO createEtudiant(EtudiantDTO dto) {
+<span class="fc" id="L37">        Etudiant etudiant = toEntity(dto);</span>
+<span class="fc" id="L38">        etudiant.setId(null); </span>
+<span class="fc" id="L39">        Etudiant saved = repository.save(etudiant);</span>
+<span class="fc" id="L40">        return toDTO(saved);</span>
+    }
+
+    // UPDATE
+    @Transactional
+    public EtudiantDTO updateEtudiant(Long id, EtudiantDTO dto) {
+<span class="fc" id="L46">        Etudiant existing = repository.findById(id)</span>
+<span class="pc" id="L47">                .orElseThrow(() -&gt; new EntityNotFoundException(&quot;Etudiant non trouvé&quot;));</span>
+        
+<span class="fc" id="L49">        existing.setFirstName(dto.getFirstName());</span>
+<span class="fc" id="L50">        existing.setLastName(dto.getLastName());</span>
+<span class="fc" id="L51">        existing.setEmail(dto.getEmail());</span>
+        
+<span class="fc" id="L53">        Etudiant updated = repository.save(existing);</span>
+<span class="fc" id="L54">        return toDTO(updated);</span>
+    }
+
+    // DELETE
+    @Transactional
+    public void deleteEtudiant(Long id) {
+<span class="pc bpc" id="L60" title="1 of 2 branches missed.">        if (!repository.existsById(id)) {</span>
+<span class="nc" id="L61">            throw new EntityNotFoundException(&quot;Etudiant non trouvé&quot;);</span>
+        }
+<span class="fc" id="L63">        repository.deleteById(id);</span>
+<span class="fc" id="L64">    }</span>
+
+    private EtudiantDTO toDTO(Etudiant etudiant) {
+<span class="fc" id="L67">        return EtudiantDTO.builder()</span>
+<span class="fc" id="L68">                .id(etudiant.getId())</span>
+<span class="fc" id="L69">                .firstName(etudiant.getFirstName())</span>
+<span class="fc" id="L70">                .lastName(etudiant.getLastName())</span>
+<span class="fc" id="L71">                .email(etudiant.getEmail())</span>
+<span class="fc" id="L72">                .build();</span>
+    }
+
+    private Etudiant toEntity(EtudiantDTO dto) {
+<span class="fc" id="L76">        return Etudiant.builder()</span>
+<span class="fc" id="L77">                .id(dto.getId())</span>
+<span class="fc" id="L78">                .firstName(dto.getFirstName())</span>
+<span class="fc" id="L79">                .lastName(dto.getLastName())</span>
+<span class="fc" id="L80">                .email(dto.getEmail())</span>
+<span class="fc" id="L81">                .build();</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.11.202310140853</span></div></body></html>
